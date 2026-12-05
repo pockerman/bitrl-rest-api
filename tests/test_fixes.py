@@ -80,3 +80,31 @@ def test_the_restaurant_seats_the_small_party(client):
     time_step = client.post(f"{url}/step", json={"action": 1}).json()["time_step"]
     assert time_step["step_type"] == 2 and time_step["reward"] == 50.0
     client.post(f"{url}/close")
+
+
+def test_the_version(client):
+    response = client.get(f"{BASE}/api-info/version")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["api_version"] == "v1"
+    assert len(body["version"].split(".")) == 3
+    assert BASE == "/api/v1"
+
+
+def test_the_unversioned_paths_are_gone(client):
+    assert client.post("/api/gymnasium/cart-pole-env/make", json={}).status_code == 404
+    assert client.post("/tensorboard-api/close").status_code == 404
+
+
+def test_tensorboard(client, tmp_path):
+    url = f"{BASE}/tensorboard-api"
+    assert client.post(f"{url}/init", json={"log_dir_path": str(tmp_path)}).status_code == 201
+    assert client.post(f"{url}/add-scalar",
+                       json={"tag": "loss", "scalar_value": 0.5, "global_step": 1}).status_code == 201
+    assert client.post(f"{url}/add-scalars",
+                       json={"main_tag": "losses", "tag_scalar_dict": {"a": 1.0},
+                             "global_step": 1}).status_code == 201
+    assert client.post(f"{url}/add-text",
+                       json={"tag": "notes", "text_string": "hi", "global_step": 1}).status_code == 201
+    assert client.post(f"{url}/close").status_code == 202
+    assert any(tmp_path.rglob("events.out.tfevents.*"))

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 
 from api.api_config import get_api_config
+from api.version import BASE_URL, __version__
 from api.gym_pybullet_drones_env.quadrotor_sim_env_api import FOUND_GYM_PYBULLET
 from api.gym_walk_env.gym_walk_env_api import gym_walk_env_router
 from api.gymnasium_envs.box2d.lunar_lander_env_continuous_api import lunar_lander_continuous_router
@@ -24,11 +25,9 @@ from api_info import api_info_router
 if FOUND_GYM_PYBULLET:
     from api.gym_pybullet_drones_env.quadrotor_sim_env_api import quadrotor_sim_router
 
-BASE_URL = "/api"
-
 CONFIG = get_api_config()
 
-# The routers of the environments, all under BASE_URL
+# The routers of the environments, all under BASE_URL, /api/v1
 ENV_ROUTERS = [
     frozenlake_router,
     taxi_router,
@@ -49,12 +48,12 @@ if FOUND_GYM_PYBULLET:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting API...")
+    logger.info(f"Starting bitrl-rest-api {__version__}, at {BASE_URL}")
     yield
     logger.info("Stopping API...")
 
 
-app = FastAPI(title=CONFIG.API_TITLE, debug=CONFIG.DEBUG, lifespan=lifespan)
+app = FastAPI(title=CONFIG.API_TITLE, version=__version__, debug=CONFIG.DEBUG, lifespan=lifespan)
 
 # CORS handling: https://fastapi.tiangolo.com/tutorial/cors/
 app.add_middleware(
@@ -68,4 +67,4 @@ app.add_middleware(
 app.include_router(api_info_router, prefix=BASE_URL)
 for router in ENV_ROUTERS:
     app.include_router(router, prefix=BASE_URL)
-app.include_router(tensorboard_api_router)
+app.include_router(tensorboard_api_router, prefix=BASE_URL)

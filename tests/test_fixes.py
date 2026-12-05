@@ -80,32 +80,3 @@ def test_the_restaurant_seats_the_small_party(client):
     time_step = client.post(f"{url}/step", json={"action": 1}).json()["time_step"]
     assert time_step["step_type"] == 2 and time_step["reward"] == 50.0
     client.post(f"{url}/close")
-
-
-def test_the_vector_acrobot(client):
-    prefix = f"{BASE}/gymnasium/acrobot-env/v"
-    # bitrl's AcrobotV sends the number of copies as an option
-    response = client.post(f"{prefix}/make", json={"version": "v1", "options": {"num_envs": 3}})
-    assert response.status_code == 201, response.text
-    body = response.json()
-    assert body["num_envs"] == 3
-    url = f"{prefix}/{body['idx']}"
-    assert client.get(f"{url}/is-alive").json() == {"result": True}
-
-    response = client.post(f"{url}/reset", json={"seed": 42, "options": {}})
-    assert response.status_code == 202, response.text
-    time_step = response.json()["time_step"]
-    assert time_step["step_types"] == [0, 0, 0]
-    assert len(time_step["observations"]) == 3 and len(time_step["observations"][0]) == 6
-
-    response = client.post(f"{url}/step", json={"action": [0, 1, 2]})
-    assert response.status_code == 202, response.text
-    time_step = response.json()["time_step"]
-    assert time_step["step_types"] == [1, 1, 1]
-    assert len(time_step["rewards"]) == 3 and len(time_step["infos"]) == 3
-    assert time_step["infos"][0]["truncated"] is False
-
-    assert client.post(f"{url}/step", json={"action": [0, 1]}).status_code == 400
-    assert client.post(f"{url}/step", json={"action": [0, 1, 7]}).status_code == 400
-    assert client.post(f"{url}/close").status_code == 202
-    assert client.post(f"{prefix}/nope/step", json={"action": [0, 1, 2]}).status_code == 400

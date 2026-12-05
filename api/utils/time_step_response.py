@@ -56,11 +56,3 @@ class TimeStep(BaseModel, Generic[_Reward, _Discount, _Observation]):
 
 class TimeStepResponse(BaseModel):
     time_step: TimeStep
-
-
-class TimeStepV(BaseModel, Generic[_Reward, _Discount, _Observation]):
-    step_types: list[TimeStepType] = Field(title='step_types')
-    rewards: Optional[list[_Reward]] = Field(title='rewards')
-    discounts: Optional[list[_Discount]] = Field(title='discounts')
-    observations: Optional[list[_Observation]] = Field(title="observations")
-    infos: list[dict] = Field(title="infos")

@@ -87,7 +87,7 @@ def test_the_version(client):
     assert response.status_code == 200
     body = response.json()
     assert body["api_version"] == "v1"
-    assert body["version"].split(".")[0] == "1"
+    assert len(body["version"].split(".")) == 3
     assert BASE == "/api/v1"
 
 

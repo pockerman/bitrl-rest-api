@@ -11,8 +11,8 @@ server runs.
 ## Versions
 
 Every endpoint is under `/api/v1`. The `v1` is the major version of the API: it changes only with a
-change that breaks the clients, and then the paths move to `/api/v2`. The version of the server,
-`1.0.0`, is in `pyproject.toml`, and the server tells it:
+change that breaks the clients, and then the paths move to `/api/v2`. The version of the server
+is in `pyproject.toml`, and the server tells it:
 
 ```commandline
 GET /api/v1/api-info/version

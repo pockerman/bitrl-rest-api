@@ -1,210 +1,24 @@
 # bitrl-envs-api
 
-API for reinforcement learning environments. Each environment exposes a Gymnasium like interface.
-The API is based on <a href="https://fastapi.tiangolo.com/">FastAPI</a>. You can launch a server using the ```entrypoint.sh``` script.
-Alternatively, you can use Docker. You can find examples with C++ at: <a href="https://github.com/pockerman/bitrl">bitrl</a>
+A REST API for reinforcement learning environments, built with <a href="https://fastapi.tiangolo.com/">FastAPI</a>.
+Every environment has the same Gymnasium-like endpoints: make, reset, step and close. The C++
+library <a href="https://github.com/pockerman/bitrl">bitrl</a> uses it, through
+`bitrl::network::RESTRLEnvClient`.
 
-The available endpoints are described below.
+The interactive documentation, generated from the code, is at `http://<host>:8001/docs` when the
+server runs.
 
-## Environments
+## Running the server
 
-All the endpoints are under `/api`, and each environment under its own prefix:
-
-| Environment | Prefix | Dynamics |
-|---|---|---|
-| FrozenLake | `/gymnasium/frozen-lake-env` | yes |
-| Taxi | `/gymnasium/taxi-env` | yes |
-| CliffWalking | `/gymnasium/cliff-walking-env` | yes |
-| Blackjack | `/gymnasium/black-jack-env` | |
-| CartPole | `/gymnasium/cart-pole-env` | |
-| MountainCar | `/gymnasium/mountain-car-env` | |
-| Acrobot | `/gymnasium/acrobot-env` | |
-| Pendulum | `/gymnasium/pendulum-env` | |
-| LunarLander, discrete actions | `/gymnasium/lunar-lander-discrete-env` | |
-| LunarLander, continuous actions | `/gymnasium/lunar-lander-continuous-env` | |
-| Random walk (GDRL) | `/gdrl/gym-walk-env` | yes |
-| Restaurant | `/restaurant-env` | |
-
-Every environment is described by an `EnvSpec`, in its module under `api/`, and gets its endpoints
-from `api/core/env_router.py`. To add an environment, write its spec and add its router to
-`ENV_ROUTERS` in `bitrlapp.py`.
-
-A request that the server cannot serve, for an environment that does not exist, an action that is
-not valid or a version that Gymnasium does not have, gets `400` with `{"detail": {"message": ...}}`.
-
-## Environment API
-
-### Query liveness
-
-```commandline
-GET /{idx}/is-alive
-```
-
-**Description:** Returns true if the environment with the given id is alive on the server. The response format is
-
-```commandline
-{"result": is_alive_}
-```
-
-### Close the environment
-
-```commandline
-POST /{idx}/close
-```
-
-**Description:** Closes the environment with the given id. The response format on successful op is:
-
-```commandline
-{"message": "OK"}
-```
-
-returns 
-
-```commandline
-{"message": "FAILED"}
-```
-
-with status `400` if there is no environment with the id.
-
-### Create a new environment
-
-```commandline
-POST /make
-```
-
-**Description:** Creates a new environment, with status `201`. Response format:
-
-```commandline
-{"message": "OK", "idx": "idx"}
-```
-#### Payload:
-```commandline
-{
- "version": "version",
- "options": json
-}
-```
-
-### Reset the environment
-
-```commandline
-POST /{idx}/reset
-```
-
-**Description:** Reset the environment with the given id, with status `202`. Response format:
-
-```commandline
-{"time_step": step}
-```
-
-where _step_ has the following structure:
-
-```commandline
-class TimeStep(BaseModel, Generic[_Reward, _Discount, _Observation]):
-    step_type: TimeStepType = Field(title="step_type")
-    reward: Optional[_Reward] = Field(title="reward")
-    discount: Optional[_Discount] = Field(title="discount")
-    observation: _Observation = Field(title="observation")
-    info: dict = Field(title="info")
-
-    def first(self) -> bool:
-        return self.step_type == TimeStepType.FIRST
-
-    def mid(self) -> bool:
-        return self.step_type == TimeStepType.MID
-
-    def last(self) -> bool:
-        return self.step_type == TimeStepType.LAST
-
-    @property
-    def done(self) -> bool:
-        return self.last()
-```
-
-_step_type_ is `0` (FIRST) after a reset, `2` (LAST) when the episode ends, terminated or
-truncated, and `1` (MID) otherwise. After a step, `info["truncated"]` says whether the episode was
-truncated, for example by its time limit.
-#### Payload:
-```commandline
-{
-seed: int = 42,
-options: dict[str, Any] = {}
-}
-```
-
-### Step in the environment
-
-```commandline
-POST /{idx}/step
-```
-
-**Description:** Step in the environment with the given id, with status `202`. Response format:
-
-```commandline
-{"time_step": step}
-```
-
-#### Payload:
-
-```commandline
- action: Any
-```
-
-where _action_ is the admissible action to be executed on the environment.
-
-### Query the dynamics
-
-```commandline
-GET /{idx}/dynamics?state_id=s&action_id=a
-```
-
-**Description:** For the environments with a model: the transitions from state _s_ with action
-_a_, a list of `[probability, next_state, reward, done]`. Without _action_id_, the transitions of
-every action of the state, keyed by the action. Response format:
-
-```commandline
-{"dynamics": transitions}
-```
-
-### Query number of copies
-
-```commandline
-GET /copies
-```
-
-**Description:** Query the number of copies available for a specific environment. Response format:
-
-```commandline
-{"copies": len(manager)}
-```
-
-## Tensorboard API
-
-There is also a limited API for Tensorboard:
-
-```commandline
-POST /init
-POST /close
-POST /add-text
-POST /add-scalar
-POST /add-scalars
-```
-
-
-## Installation
-
-To run the server locally with [uv](https://docs.astral.sh/uv/):
+Locally, with [uv](https://docs.astral.sh/uv/):
 
 ```commandline
 uv sync
 uv run --no-sync python -m fastapi run main.py --host 0.0.0.0 --port 8001
 ```
 
-and the tests:
-
-```commandline
-uv run pytest
-```
+`python -m fastapi` makes sure that the FastAPI of the project's environment runs, not another one
+on the `PATH`. The `entrypoint.sh` script runs the server too.
 
 With Docker:
 
@@ -213,12 +27,274 @@ docker build -t bitrl-rest-api:v1 .
 docker run -p 8001:8001 bitrl-rest-api:v1
 ```
 
-You can access the API documentation at http://0.0.0.0:8001/docs
-
 There is also a pre-built Docker image at: https://hub.docker.com/repository/docker/alexgiavaras/bitrl-rest-api/general
 
+The tests:
 
+```commandline
+uv run pytest
+```
 
+## Environments
 
+The endpoints of an environment are under `/api` and its prefix, for example
+`http://localhost:8001/api/gymnasium/cart-pole-env/make`.
 
+| Environment | Prefix | Version | Action | Observation |
+|---|---|---|---|---|
+| FrozenLake | `/gymnasium/frozen-lake-env` | `v1` | `int`: 0 left, 1 down, 2 right, 3 up | `int`, the cell |
+| Taxi | `/gymnasium/taxi-env` | `v3` | `int`, 0 to 5 | `int`, the state |
+| CliffWalking | `/gymnasium/cliff-walking-env` | `v1` | `int`: 0 up, 1 right, 2 down, 3 left | `int`, the cell |
+| Blackjack | `/gymnasium/black-jack-env` | `v1` | `int`: 0 stick, 1 hit | `[player sum, dealer card, usable ace]` |
+| CartPole | `/gymnasium/cart-pole-env` | `v1` | `int`: 0 push left, 1 push right | 4 floats |
+| MountainCar | `/gymnasium/mountain-car-env` | `v0` | `int`: 0 left, 1 none, 2 right | 2 floats |
+| Acrobot | `/gymnasium/acrobot-env` | `v1` | `int`: torque 0 is -1, 1 is 0, 2 is +1 | 6 floats |
+| Pendulum | `/gymnasium/pendulum-env` | `v1` | `float`, the torque, in [-2, 2] | 3 floats |
+| LunarLander, discrete | `/gymnasium/lunar-lander-discrete-env` | `v3` | `int`, 0 to 3 | 8 floats |
+| LunarLander, continuous | `/gymnasium/lunar-lander-continuous-env` | `v3` | `[main, lateral]` throttles, each in [-1, 1] | 8 floats |
+| Random walk (GDRL) | `/gdrl/gym-walk-env` | | `int`: 0 west, 1 east | `int`, the state |
+| Restaurant | `/restaurant-env` | | `int`: 0 wait for a large party, 1 seat the small party | `int`, hours left |
 
+The version is the one made when a request gives none; the random walk and the restaurant have
+only one. The Gymnasium environments are described in the
+[Gymnasium documentation](https://gymnasium.farama.org/).
+
+The options of make, with the defaults used when a request leaves them out:
+
+| Environment | Options |
+|---|---|
+| FrozenLake | `map_name`: `"4x4"`, `is_slippery`: `true`, `max_episode_steps`: `500` |
+| Taxi, CliffWalking | `max_episode_steps`: `500` |
+| Blackjack | `natural`: `false`, `sab`: `false` |
+| CartPole | none, but any option of `gymnasium.make`, such as `max_episode_steps`, is passed on |
+| MountainCar, Acrobot | `max_episode_steps`: `200` |
+| Pendulum | `g`: `10.0`, `max_episode_steps`: `200` |
+| LunarLander | `gravity`: `-10.0`, `enable_wind`: `false`, `wind_power`: `15.0`, `turbulence_power`: `1.5`, and any other option of `LunarLander` |
+| Random walk | `n_states`: `7`, `p_stay`: `0.0`, `p_backward`: `0.5` |
+| Restaurant | `hours_left`: `4`, `large_party_prob`: `0.3`, `small_party_revenue`: `50.0`, `large_party_revenue`: `120.0` |
+
+FrozenLake, Taxi, CliffWalking, Blackjack, MountainCar, Acrobot and Pendulum ignore other options;
+the other environments reject options they do not take.
+
+## Environment API
+
+Every environment has these endpoints. The paths below are relative to the environment's prefix;
+`{idx}` is the id that make returns.
+
+| Method | Path | Success | Description |
+|---|---|---|---|
+| `POST` | `/make` | `201` | Make an environment |
+| `POST` | `/{idx}/reset` | `202` | Start an episode |
+| `POST` | `/{idx}/step` | `202` | Take an action |
+| `POST` | `/{idx}/close` | `202` | Close the environment |
+| `GET` | `/{idx}/is-alive` | `200` | Whether the environment exists |
+| `GET` | `/copies` | `200` | How many environments are made |
+| `GET` | `/action-space` | `200` | The actions; every environment except FrozenLake, Taxi and CliffWalking |
+| `GET` | `/{idx}/dynamics` | `200` | The transitions; FrozenLake, Taxi, CliffWalking and the random walk |
+
+### Make an environment
+
+```commandline
+POST /make
+```
+
+Request; both fields are optional:
+
+```json
+{"version": "v1", "options": {"max_episode_steps": 200}}
+```
+
+Response, `201`:
+
+```json
+{"message": "OK", "idx": "c3fb8164d1d441e09ae5d701f21e2d38"}
+```
+
+A version that does not exist, or an option that the environment rejects, gets `400` with the
+reason.
+
+### Reset the environment
+
+```commandline
+POST /{idx}/reset
+```
+
+Request; both fields are optional, and `seed` is `42` by default:
+
+```json
+{"seed": 42, "options": null}
+```
+
+`options` is passed on to the environment's `reset`. Response, `202`, a [time step](#the-time-step):
+
+```json
+{"time_step": {"step_type": 0, "reward": 0.0, "discount": 1.0,
+               "observation": [0.0274, -0.0061, 0.0359, 0.0197], "info": {}}}
+```
+
+### Take an action
+
+```commandline
+POST /{idx}/step
+```
+
+Request, with an action of the type of the environment, see [Environments](#environments):
+
+```json
+{"action": 1}
+```
+
+Response, `202`, a [time step](#the-time-step):
+
+```json
+{"time_step": {"step_type": 1, "reward": 1.0, "discount": 1.0,
+               "observation": [0.0273, 0.1885, 0.0363, -0.2614], "info": {"truncated": false}}}
+```
+
+An action that the environment does not have gets `400`:
+
+```json
+{"detail": {"message": "Action 7 not in [0, 1]"}}
+```
+
+### Close the environment
+
+```commandline
+POST /{idx}/close
+```
+
+Response, `202`:
+
+```json
+{"message": "OK"}
+```
+
+or, `400`, if there is no environment with the id:
+
+```json
+{"message": "FAILED"}
+```
+
+### Whether the environment exists
+
+```commandline
+GET /{idx}/is-alive
+```
+
+Response, `200`; `false` for an id that was never made or is closed:
+
+```json
+{"result": true}
+```
+
+### How many environments are made
+
+```commandline
+GET /copies
+```
+
+Response, `200`:
+
+```json
+{"copies": 1}
+```
+
+### The actions
+
+```commandline
+GET /action-space
+```
+
+Response, `200`, the actions and what they do:
+
+```json
+{"action_space": {"0": "Push cart to the left", "1": "Push cart to the right"}}
+```
+
+### The transitions
+
+```commandline
+GET /{idx}/dynamics?state_id=1&action_id=0
+```
+
+For the environments with a model, the transitions from state `state_id` with action `action_id`,
+each `[probability, next state, reward, done]`. Response, `200`:
+
+```json
+{"dynamics": [[0.3333, 1, 0, false], [0.3333, 0, 0, false], [0.3333, 5, 0, true]]}
+```
+
+Without `action_id`, or with a negative one, the transitions of every action of the state, keyed by
+the action:
+
+```json
+{"dynamics": {"0": [[0.3333, 1, 0, false], ...], "1": [...], "2": [...], "3": [...]}}
+```
+
+A state or an action that the environment does not have gets `400`.
+
+### The time step
+
+Reset and step return a time step:
+
+| Field | Type | Description |
+|---|---|---|
+| `step_type` | `int` | `0` (FIRST) after a reset, `2` (LAST) when the episode ends, terminated or truncated, `1` (MID) otherwise |
+| `reward` | `float` | The reward of the step; `0.0` after a reset |
+| `discount` | `float` | Always `1.0` |
+| `observation` | | The observation, of the type of the environment |
+| `info` | `object` | The info of the environment; after a step, also `truncated` |
+
+`info["truncated"]` is `true` when the episode was cut short, for example by `max_episode_steps`,
+rather than ended by the environment. Some environments add their own keys: FrozenLake,
+CliffWalking, Taxi and the random walk the `prob` of the transition, and Taxi the `action_mask` of
+the actions that change its state:
+
+```json
+{"time_step": {"step_type": 0, "reward": 0.0, "discount": 1.0, "observation": 386,
+               "info": {"prob": 1.0, "action_mask": [1, 1, 0, 1, 0, 0]}}}
+```
+
+### Errors
+
+| Status | When | Body |
+|---|---|---|
+| `400` | No environment with the id, an action it does not have, a version or option it rejects, or the environment raised an error | `{"detail": {"message": "..."}}` |
+| `400` | Close of an id that does not exist | `{"message": "FAILED"}` |
+| `422` | A request body or query of the wrong shape, for example without `action` | FastAPI's validation errors, `{"detail": [...]}` |
+
+For example:
+
+```json
+{"detail": {"message": "There is no CartPole environment c3fb...: NOT_ALIVE/NOT_CREATED. Call make first"}}
+```
+
+## Server information
+
+| Method | Path | Response |
+|---|---|---|
+| `GET` | `/api/api-info/gymnasium` | `200`, `{"message": "Gymnasium found on server"}`; `500` without Gymnasium |
+| `GET` | `/api/api-info/gymnasium/envs` | `200`, `{"envs": ["FrozenLake-v1", "Taxi-v3", ...]}` |
+
+## TensorBoard API
+
+A program can write TensorBoard logs through the server. These endpoints are under
+`/tensorboard-api`, not `/api`:
+
+| Method | Path | Request | Success |
+|---|---|---|---|
+| `POST` | `/tensorboard-api/init` | `{"log_dir_path": "runs/exp1"}`, and optionally `comment`, `filename_suffix`, `max_queue`, `flush_secs`, `purge_step` | `201`, `{"result": true}` |
+| `POST` | `/tensorboard-api/add-scalar` | `{"tag": "loss", "scalar_value": 0.5, "global_step": 10}`, and optionally `walltime`, `new_style`, `double_precision` | `201`, `{"result": true}` |
+| `POST` | `/tensorboard-api/add-scalars` | `{"main_tag": "losses", "tag_scalar_dict": {"actor": 0.5, "critic": 0.2}, "global_step": 10}`, and optionally `walltime` | `201`, `{"result": true}` |
+| `POST` | `/tensorboard-api/add-text` | `{"tag": "notes", "text_string": "...", "global_step": 10}`, and optionally `walltime` | `201`, `{"result": true}` |
+| `POST` | `/tensorboard-api/close` | none | `202`, `{"message": true}` |
+
+The server has one log writer: call `init` first. A write before `init`, or one that fails, gets
+`500`.
+
+## Adding an environment
+
+Every environment is described by an `EnvSpec`, in its module under `api/`: its prefix, default
+version and options, its actions and whether it has a model. `api/core/env_router.py` builds its
+endpoints from the spec. To add an environment, write its spec, add its router to `ENV_ROUTERS` in
+`bitrlapp.py`, and add it to the tables of `tests/test_contract.py` and of this README.

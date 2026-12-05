@@ -8,6 +8,25 @@ library <a href="https://github.com/pockerman/bitrl">bitrl</a> uses it, through
 The interactive documentation, generated from the code, is at `http://<host>:8001/docs` when the
 server runs.
 
+## Versions
+
+Every endpoint is under `/api/v1`. The `v1` is the major version of the API: it changes only with a
+change that breaks the clients, and then the paths move to `/api/v2`. The version of the server,
+`1.0.0`, is in `pyproject.toml`, and the server tells it:
+
+```commandline
+GET /api/v1/api-info/version
+```
+
+```json
+{"version": "1.0.0", "api_version": "v1"}
+```
+
+Releases follow [semantic versioning](https://semver.org/), from the
+[conventional commits](https://www.conventionalcommits.org/) merged into main: a `fix:` makes a
+patch release, a `feat:` a minor one, and a `feat!:` or a `BREAKING CHANGE:` footer a major one,
+with a new API version.
+
 ## Running the server
 
 Locally, with [uv](https://docs.astral.sh/uv/):
@@ -20,14 +39,20 @@ uv run --no-sync python -m fastapi run main.py --host 0.0.0.0 --port 8001
 `python -m fastapi` makes sure that the FastAPI of the project's environment runs, not another one
 on the `PATH`. The `entrypoint.sh` script runs the server too.
 
-With Docker:
+With the Docker image of a release, from the
+[GitHub Container Registry](https://github.com/pockerman/bitrl-rest-api/pkgs/container/bitrl-rest-api):
 
 ```commandline
-docker build -t bitrl-rest-api:v1 .
-docker run -p 8001:8001 bitrl-rest-api:v1
+docker run -p 8001:8001 ghcr.io/pockerman/bitrl-rest-api:1
 ```
 
-There is also a pre-built Docker image at: https://hub.docker.com/repository/docker/alexgiavaras/bitrl-rest-api/general
+The image is tagged with the version of each release, `1.0.0`, and with `1.0`, `1` and `latest`
+for the newest. `1` is the newest release of API v1. To build the image yourself:
+
+```commandline
+docker build -t bitrl-rest-api .
+docker run -p 8001:8001 bitrl-rest-api
+```
 
 The tests:
 
@@ -37,8 +62,8 @@ uv run pytest
 
 ## Environments
 
-The endpoints of an environment are under `/api` and its prefix, for example
-`http://localhost:8001/api/gymnasium/cart-pole-env/make`.
+The endpoints of an environment are under `/api/v1` and its prefix, for example
+`http://localhost:8001/api/v1/gymnasium/cart-pole-env/make`.
 
 | Environment | Prefix | Version | Action | Observation |
 |---|---|---|---|---|
@@ -273,21 +298,21 @@ For example:
 
 | Method | Path | Response |
 |---|---|---|
-| `GET` | `/api/api-info/gymnasium` | `200`, `{"message": "Gymnasium found on server"}`; `500` without Gymnasium |
-| `GET` | `/api/api-info/gymnasium/envs` | `200`, `{"envs": ["FrozenLake-v1", "Taxi-v3", ...]}` |
+| `GET` | `/api/v1/api-info/version` | `200`, `{"version": "1.0.0", "api_version": "v1"}` |
+| `GET` | `/api/v1/api-info/gymnasium` | `200`, `{"message": "Gymnasium found on server"}`; `500` without Gymnasium |
+| `GET` | `/api/v1/api-info/gymnasium/envs` | `200`, `{"envs": ["FrozenLake-v1", "Taxi-v3", ...]}` |
 
 ## TensorBoard API
 
-A program can write TensorBoard logs through the server. These endpoints are under
-`/tensorboard-api`, not `/api`:
+A program can write TensorBoard logs through the server, with these endpoints:
 
 | Method | Path | Request | Success |
 |---|---|---|---|
-| `POST` | `/tensorboard-api/init` | `{"log_dir_path": "runs/exp1"}`, and optionally `comment`, `filename_suffix`, `max_queue`, `flush_secs`, `purge_step` | `201`, `{"result": true}` |
-| `POST` | `/tensorboard-api/add-scalar` | `{"tag": "loss", "scalar_value": 0.5, "global_step": 10}`, and optionally `walltime`, `new_style`, `double_precision` | `201`, `{"result": true}` |
-| `POST` | `/tensorboard-api/add-scalars` | `{"main_tag": "losses", "tag_scalar_dict": {"actor": 0.5, "critic": 0.2}, "global_step": 10}`, and optionally `walltime` | `201`, `{"result": true}` |
-| `POST` | `/tensorboard-api/add-text` | `{"tag": "notes", "text_string": "...", "global_step": 10}`, and optionally `walltime` | `201`, `{"result": true}` |
-| `POST` | `/tensorboard-api/close` | none | `202`, `{"message": true}` |
+| `POST` | `/api/v1/tensorboard-api/init` | `{"log_dir_path": "runs/exp1"}`, and optionally `comment`, `filename_suffix`, `max_queue`, `flush_secs`, `purge_step` | `201`, `{"result": true}` |
+| `POST` | `/api/v1/tensorboard-api/add-scalar` | `{"tag": "loss", "scalar_value": 0.5, "global_step": 10}`, and optionally `walltime`, `new_style`, `double_precision` | `201`, `{"result": true}` |
+| `POST` | `/api/v1/tensorboard-api/add-scalars` | `{"main_tag": "losses", "tag_scalar_dict": {"actor": 0.5, "critic": 0.2}, "global_step": 10}`, and optionally `walltime` | `201`, `{"result": true}` |
+| `POST` | `/api/v1/tensorboard-api/add-text` | `{"tag": "notes", "text_string": "...", "global_step": 10}`, and optionally `walltime` | `201`, `{"result": true}` |
+| `POST` | `/api/v1/tensorboard-api/close` | none | `202`, `{"message": true}` |
 
 The server has one log writer: call `init` first. A write before `init`, or one that fails, gets
 `500`.
@@ -298,3 +323,18 @@ Every environment is described by an `EnvSpec`, in its module under `api/`: its 
 version and options, its actions and whether it has a model. `api/core/env_router.py` builds its
 endpoints from the spec. To add an environment, write its spec, add its router to `ENV_ROUTERS` in
 `bitrlapp.py`, and add it to the tables of `tests/test_contract.py` and of this README.
+
+## Contributing and releases
+
+Pull requests are squash merged, so the title of a pull request becomes the commit on main. It
+must be a conventional commit, for example `feat: add the Blackjack dynamics` or `fix(taxi): ...`;
+a check on the pull request says whether it is. The CI runs the tests, and builds the Docker image
+and checks that it serves the API.
+
+[release-please](https://github.com/googleapis/release-please) keeps a release pull request open,
+with the next version and its changelog, `CHANGELOG.md`. Merging it tags the release, `v1.2.3`,
+creates the GitHub release, and publishes the Docker image of the release to the GitHub Container
+Registry. Never change the version in `pyproject.toml` by hand.
+
+The image of any release can also be published by hand, with the *Publish image* workflow and the
+tag of the release.

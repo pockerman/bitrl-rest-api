@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 import pytest
 
-BASE = "/api"
+from api.version import BASE_URL as BASE
 
 
 @dataclass

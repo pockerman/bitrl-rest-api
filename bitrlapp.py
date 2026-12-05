@@ -13,7 +13,6 @@ from api.gymnasium_envs.classic_control.acrobot_env_api import acrobot_router
 from api.gymnasium_envs.classic_control.cart_pole_env_api import cart_pole_router
 from api.gymnasium_envs.classic_control.mountain_car_env_api import mountain_car_router
 from api.gymnasium_envs.classic_control.pendulum_env_api import pendulum_router
-from api.gymnasium_envs.classic_control.v.acrobot_v_env_api import acrobot_v_router
 from api.gymnasium_envs.toy_text.black_jack_env_api import black_jack_router
 from api.gymnasium_envs.toy_text.cliffwalking_env_api import cliff_walking_router
 from api.gymnasium_envs.toy_text.frozenlake_env_api import frozenlake_router
@@ -39,7 +38,6 @@ ENV_ROUTERS = [
     mountain_car_router,
     pendulum_router,
     acrobot_router,
-    acrobot_v_router,
     lunar_lander_discrete_router,
     lunar_lander_continuous_router,
     gym_walk_env_router,

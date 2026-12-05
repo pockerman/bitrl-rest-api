@@ -19,7 +19,6 @@ All the endpoints are under `/api`, and each environment under its own prefix:
 | CartPole | `/gymnasium/cart-pole-env` | |
 | MountainCar | `/gymnasium/mountain-car-env` | |
 | Acrobot | `/gymnasium/acrobot-env` | |
-| Acrobot, vector | `/gymnasium/acrobot-env/v` | |
 | Pendulum | `/gymnasium/pendulum-env` | |
 | LunarLander, discrete actions | `/gymnasium/lunar-lander-discrete-env` | |
 | LunarLander, continuous actions | `/gymnasium/lunar-lander-continuous-env` | |
@@ -166,19 +165,6 @@ every action of the state, keyed by the action. Response format:
 ```commandline
 {"dynamics": transitions}
 ```
-
-### Vector environments
-
-The vector Acrobot steps `num_envs` copies together. It has the same endpoints, with
-`{"options": {"num_envs": n}}` for make, one action for each copy in a step, `{"action": [a0, a1,
-...]}`, and a time step with one entry for each copy:
-
-```commandline
-{"time_step": {"step_types": [...], "rewards": [...], "discounts": [...],
-               "observations": [...], "infos": [...]}}
-```
-
-A copy whose episode has ended is reset by its next step.
 
 ### Query number of copies
 

@@ -36,6 +36,7 @@ ENVS = [
     Env("/gymnasium/lunar-lander-discrete-env", 2, bad_action=7),
     Env("/gymnasium/lunar-lander-continuous-env", [0.5, 0.0], bad_action=[0.5]),
     Env("/gdrl/gym-walk-env", 1, bad_action=5, has_dynamics=True),
+    Env("/restaurant-env", 0, bad_action=5),
 ]
 
 TIME_STEP_KEYS = {"step_type", "reward", "discount", "observation", "info"}
@@ -113,8 +114,6 @@ def test_an_unknown_environment_is_rejected(client, env):
 def test_dynamics(client, env):
     if not env.has_dynamics:
         pytest.skip("the environment has no dynamics")
-    if env.prefix == "/gdrl/gym-walk-env":
-        pytest.xfail("GymWalk returns numpy ints, which JSONResponse cannot encode")
     idx = make(client, env)
     url = f"{BASE}{env.prefix}/{idx}"
 

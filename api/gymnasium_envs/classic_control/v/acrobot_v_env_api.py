@@ -1,45 +1,83 @@
-"""The vector Acrobot environment from gymnasium:
-for more information check: https://gymnasium.farama.org/environments/classic_control/acrobot/
-and https://gymnasium.farama.org/api/vector/sync_vector_env/
+"""Acrobot as a vector environment: num_envs copies stepped together.
 
+See https://gymnasium.farama.org/environments/classic_control/acrobot/ and
+https://gymnasium.farama.org/api/vector/sync_vector_env/
+
+The endpoints are those of the other environments, see api.core.env_router, with one action for
+each copy in a step, and a vector time step: {"step_types", "rewards", "discounts",
+"observations", "infos"}, one entry for each copy. A copy whose episode ends is reset by its next
+step, Gymnasium's autoreset.
 """
-import sys
+from typing import Annotated, Any
+
 import gymnasium as gym
-from typing import Any, List
-from loguru import logger
-from fastapi import APIRouter, Body, status
+import numpy as np
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
-from fastapi import HTTPException
+from loguru import logger
+
+from api.api_config import Config, get_api_config
+from api.core.env_manager import EnvManager, EnvNotFoundError
+from api.core.jsonable import to_jsonable
+from api.gymnasium_envs.classic_control.acrobot_env_api import ACTIONS_SPACE
+from api.utils.make_env_request_model import MakeEnvRequestModel
+from api.utils.reset_request_model import ResetEnvRequestModel
+from api.utils.spaces.actions import DiscreteVectorAction
 from api.utils.time_step_response import TimeStepType, TimeStepV
 
-acrobot_v_router = APIRouter(prefix="/gymnasium/acrobot-env/v", tags=["Acrobot Vector env API"])
-
-NUM_COPIES = 0
 ENV_NAME = "Acrobot"
-VECTORIZATION_MODE = 'sync'
+DEFAULT_VERSION = "v1"
+DEFAULT_NUM_ENVS = 2
+VECTORIZATION_MODE = "sync"
 
-# the environments to create
-envs = {
-    0: None
-}
+acrobot_v_router = APIRouter(prefix="/gymnasium/acrobot-env/v", tags=["acrobot-vector-env"])
+manager = EnvManager(lambda env_id, num_envs: gym.make_vec(
+    id=env_id, num_envs=num_envs, vectorization_mode=VECTORIZATION_MODE))
+acrobot_v_router.manager = manager
 
-# actions that the environment accepts
-ACTIONS_SPACE = {0: "apply -1 torque to the actuated joint",
-                 1: "apply 0 torque to the actuated joint",
-                 2: "apply 1 torque to the actuated joint"}
+ConfigDep = Annotated[Config, Depends(get_api_config)]
 
 
-def numpy_arr_to_arr(observations: List[List]) -> list[list[float]]:
-    observations_ar = []
-    for obs in observations:
-        observations_ar.append([float(val) for val in obs])
-    return observations_ar
+def _bad_request(message: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": message})
+
+
+def _not_found(idx: str) -> HTTPException:
+    return _bad_request(f"There is no {ENV_NAME} vector environment {idx}: "
+                        "NOT_ALIVE/NOT_CREATED. Call make first")
+
+
+def _infos(infos: dict, n: int) -> list[dict]:
+    """The infos of a vector environment, a dict of arrays with a mask "_key" for each key, as
+    one dict for each copy"""
+    per_copy = [{} for _ in range(n)]
+    for key, values in infos.items():
+        if key.startswith("_"):
+            continue
+        mask = infos.get(f"_{key}", np.ones(n, dtype=bool))
+        for i in range(n):
+            if mask[i]:
+                per_copy[i][key] = to_jsonable(values[i])
+    return per_copy
+
+
+def _time_step(step_types: list[TimeStepType], observations: Any, rewards: list[float],
+               infos: list[dict]) -> dict:
+    step = TimeStepV(step_types=step_types, rewards=rewards,
+                     discounts=[1.0] * len(step_types),
+                     observations=to_jsonable(observations), infos=infos)
+    return {"time_step": to_jsonable(step.model_dump())}
+
+
+@acrobot_v_router.get("/copies")
+async def get_n_copies() -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_200_OK, content={"copies": len(manager)})
 
 
 @acrobot_v_router.get("/action-space")
 async def get_action_space() -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_200_OK,
-                        content={"action_space": ACTIONS_SPACE})
+                        content={"action_space": to_jsonable(ACTIONS_SPACE)})
 
 
 @acrobot_v_router.get("/vec-mode")
@@ -48,171 +86,80 @@ async def get_vector_mode() -> JSONResponse:
                         content={"vector_mode": VECTORIZATION_MODE})
 
 
-@acrobot_v_router.get("/is-alive")
-async def get_is_alive(cidx: int) -> JSONResponse:
-    global envs
-    if cidx in envs:
-        env = envs[cidx]
-
-        if env is None:
-            return JSONResponse(status_code=status.HTTP_200_OK,
-                                content={"result": False})
-        else:
-            return JSONResponse(status_code=status.HTTP_200_OK,
-                                content={"result": True})
-    else:
-        return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST,
-                            content={"message": f"Environment {ENV_NAME} and index {cidx} has not been created"})
+@acrobot_v_router.get("/{idx}/is-alive")
+async def get_is_alive(idx: str) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_200_OK, content={"result": manager.is_alive(idx)})
 
 
-@acrobot_v_router.post("/close")
-async def close(cidx: int) -> JSONResponse:
-    global envs
-    if cidx in envs:
-        env = envs[cidx]
-        if env is not None:
-            envs[cidx].close()
-            envs[cidx] = None
-            logger.info(f'Closed environment {ENV_NAME}  and index {cidx}')
-            return JSONResponse(status_code=status.HTTP_202_ACCEPTED,
-                                content={"message": f"Environment {ENV_NAME} and index {cidx} is closed"})
-
-    return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST,
-                        content={"message": f"Environment {ENV_NAME} and index {cidx} has not been created"})
+@acrobot_v_router.post("/{idx}/close", status_code=status.HTTP_202_ACCEPTED)
+async def close(idx: str) -> JSONResponse:
+    if await manager.close(idx):
+        return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content={"message": "OK"})
+    return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST, content={"message": "FAILED"})
 
 
-@acrobot_v_router.post("/make")
-async def make(version: str = Body(default="v1"),
-               cidx: int = Body(...),
-               options: dict[str, Any] = Body(default={"num_envs": 2})) -> JSONResponse:
-    global env
-    global NUM_COPIES
-    global envs
+@acrobot_v_router.post("/make", status_code=status.HTTP_201_CREATED)
+async def make(request: MakeEnvRequestModel, api_config: ConfigDep) -> JSONResponse:
+    env_id = f"{ENV_NAME}-{request.version or DEFAULT_VERSION}"
+    num_envs = int((request.options or {}).get("num_envs", DEFAULT_NUM_ENVS))
+    if num_envs < 1:
+        raise _bad_request(f"num_envs must be positive, not {num_envs}")
+    try:
+        idx = await manager.make(env_id, num_envs=num_envs)
+    except Exception as error:
+        logger.opt(exception=error).warning(f"Could not make {env_id}")
+        raise _bad_request(f"Could not make {env_id}: {error}")
 
-    env_type = f"{ENV_NAME}-{version}"
-    num_envs = options.get("num_envs", 2)
-    if cidx in envs:
-        env = envs[cidx]
-
-        if env is not None:
-            env.close()
-
-        try:
-
-            env = gym.make_vec(id=env_type,
-                               num_envs=num_envs, vectorization_mode=VECTORIZATION_MODE)
-            NUM_COPIES = num_envs
-            envs[cidx] = env
-        except Exception as e:
-            logger.opt(exception=e).info("Logging exception traceback")
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                                detail=str(e))
-    else:
-        try:
-            gym.make_vec(id=env_type,
-                         num_envs=num_envs, vectorization_mode=VECTORIZATION_MODE)
-            NUM_COPIES = num_envs
-            envs[cidx] = env
-        except Exception as e:
-            exception = sys.exc_info()
-            logger.opt(exception=exception).info("Logging exception traceback")
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                                detail=str(e))
-
-    logger.info(f'Created environment  {ENV_NAME} and index {cidx}')
+    if api_config.LOG_INFO:
+        logger.info(f"Made vector environment {env_id} {idx} with {num_envs} copies")
     return JSONResponse(status_code=status.HTTP_201_CREATED,
-                        content={"result": True, "vector_mode": VECTORIZATION_MODE,
-                                 'num_envs': num_envs})
+                        content={"message": "OK", "idx": idx, "vector_mode": VECTORIZATION_MODE,
+                                 "num_envs": num_envs})
 
 
-@acrobot_v_router.post("/reset")
-async def reset(seed: int = Body(default=42), cidx: int = Body(...),
-                options: dict[str, Any] = Body(default={})) -> JSONResponse:
-    """Reset the environment
+@acrobot_v_router.post("/{idx}/reset", status_code=status.HTTP_202_ACCEPTED)
+async def reset(idx: str, request: ResetEnvRequestModel, api_config: ConfigDep) -> JSONResponse:
+    try:
+        n = manager.get(idx).num_envs
+        result = await manager.reset(idx, seed=request.seed, options=request.options or None)
+    except EnvNotFoundError:
+        raise _not_found(idx)
+    except Exception as error:
+        raise _bad_request(f"Could not reset {ENV_NAME} {idx}: {error}")
 
-    :return:
-    """
-
-    global envs
-    if cidx in envs:
-        env = envs[cidx]
-
-        if env is not None:
-            logger.info(f"Resetting environment {ENV_NAME} with seed={seed} and options={options}")
-            if len(options) != 0:
-                observations, infos = envs[cidx].reset(seed=seed, options=options)
-            else:
-                # observations is an array with num_envs arrays
-                observations, infos = envs[cidx].reset(seed=seed)
-
-            observations_ar = numpy_arr_to_arr(observations)
-            step = TimeStepV(observations=observations_ar,
-                             rewards=[0.0] * NUM_COPIES,
-                             step_types=[TimeStepType.FIRST] * NUM_COPIES,
-                             infos=[],
-                             discounts=[1.0] * NUM_COPIES)
-            logger.info(f'Reset environment {ENV_NAME}  and index {cidx}')
-            return JSONResponse(status_code=status.HTTP_202_ACCEPTED,
-                                content={"time_step": step.model_dump()})
-
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                        detail={"message": f"Environment {ENV_NAME} is not initialized."
-                                           " Have you called make()?"})
-
-
-@acrobot_v_router.post("/step")
-async def step(action: dict[str, list[int]] = Body(title='actions'), cidx: int = Body(...)) -> JSONResponse:
-    global NUM_COPIES
-
-    actions = action['actions']
-    if len(actions) != NUM_COPIES:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                            detail=f"actions length should be {NUM_COPIES} ")
-
-    for action in actions:
-        if action not in ACTIONS_SPACE:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                                detail=f"Action {action} not in {list(ACTIONS_SPACE.keys())}")
-
-    global envs
-    if cidx in envs:
-        env = envs[cidx]
-
-        if env is not None:
-            logger.info(f"Stepping in environment {ENV_NAME} with actions={actions}")
-            observations, rewards, terminates, truncates, infos = env.step(actions)
-
-            observations_ar = numpy_arr_to_arr(observations)
-
-            step_types = [TimeStepType.MID] * NUM_COPIES
-
-            # if we truncate or terminate
-            # set the environment step type to finished
-            for i, tr in enumerate(terminates):
-                # if tr:
-                #     step_types[i] = TimeStepType.LAST
-
-                if terminates[i]:
-                    step_types[i] = TimeStepType.LAST
-
-            for i in truncates:
-                infos[i]['truncated'] = truncates[i]
-
-            step = TimeStepV(observations=observations_ar,
-                             rewards=rewards,
-                             step_types=step_types,
-                             infos=infos,
-                             discounts=[1.0] * NUM_COPIES)
-
-            logger.info(f'Step in environment {ENV_NAME} and index {cidx}')
-            return JSONResponse(status_code=status.HTTP_202_ACCEPTED,
-                                content={"time_step": step.model_dump()})
-
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Environment {ENV_NAME} is not initialized. Have you called make()?")
-
-
-@acrobot_v_router.post("/sync")
-async def sync(cidx: int = Body(...), options: dict[str, Any] = Body(default={})) -> JSONResponse:
+    if api_config.LOG_INFO:
+        logger.info(f"Reset vector environment {ENV_NAME} {idx}")
     return JSONResponse(status_code=status.HTTP_202_ACCEPTED,
-                        content={"message": "OK"})
+                        content=_time_step([TimeStepType.FIRST] * n, result.observation,
+                                           [0.0] * n, _infos(result.info, n)))
+
+
+@acrobot_v_router.post("/{idx}/step", status_code=status.HTTP_202_ACCEPTED)
+async def step(idx: str, action: DiscreteVectorAction, api_config: ConfigDep) -> JSONResponse:
+    try:
+        n = manager.get(idx).num_envs
+    except EnvNotFoundError:
+        raise _not_found(idx)
+    actions = action.action
+    if len(actions) != n:
+        raise _bad_request(f"{len(actions)} actions for {n} environments")
+    for a in actions:
+        if a not in ACTIONS_SPACE:
+            raise _bad_request(f"Action {a} not in {list(ACTIONS_SPACE.keys())}")
+
+    try:
+        result = await manager.step(idx, np.asarray(actions))
+    except Exception as error:
+        raise _bad_request(f"Could not step {ENV_NAME} {idx}: {error}")
+
+    done = np.logical_or(result.terminated, result.truncated)
+    step_types = [TimeStepType.LAST if d else TimeStepType.MID for d in done]
+    infos = _infos(result.info, n)
+    for i in range(n):
+        infos[i]["truncated"] = bool(result.truncated[i])
+
+    if api_config.LOG_INFO:
+        logger.info(f"Step in vector environment {ENV_NAME} {idx}")
+    return JSONResponse(status_code=status.HTTP_202_ACCEPTED,
+                        content=_time_step(step_types, result.observation,
+                                           to_jsonable(result.reward), infos))

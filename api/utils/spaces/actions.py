@@ -11,3 +11,8 @@ class ContinuousAction(BaseModel):
 
 class ContinuousVectorAction(BaseModel):
     action: list[float]
+
+
+class DiscreteVectorAction(BaseModel):
+    """One discrete action for each environment of a vector environment"""
+    action: list[int]

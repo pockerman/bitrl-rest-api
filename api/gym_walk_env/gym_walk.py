@@ -1,6 +1,6 @@
 """gym_walk environment from https://github.com/mimoralea/gym-walk
-this is a copy verbatim of the code in that repository
 
+A copy of the code in that repository, with the reset() and step() of the Gymnasium API.
 """
 
 import numpy as np
@@ -59,21 +59,20 @@ class WalkEnv(gym.Env):
 
         self.s = categorical_sample(self.isd, self.np_random)
 
-    def step(self, action: int) -> tuple[int, float, bool, dict]:
+    def step(self, action: int) -> tuple[int, float, bool, bool, dict]:
         transitions = self.P[self.s][action]
         i = categorical_sample([t[0] for t in transitions], self.np_random)
         p, s, r, d = transitions[i]
         self.s = s
         self.lastaction = action
-        return int(s), r, d, {"prob": p}
+        return int(s), float(r), bool(d), False, {"prob": float(p)}
 
     def reset(self, *, seed: Optional[int] = None,
-              return_info: bool = False,
-              options: Optional[dict] = None) -> int:
+              options: Optional[dict] = None) -> tuple[int, dict]:
         super().reset(seed=seed)
         self.s = categorical_sample(self.isd, self.np_random)
         self.lastaction = None
-        return int(self.s)
+        return int(self.s), {}
 
     # def render(self, mode='human', close=False) -> None:
     #     outfile = StringIO() if mode == 'ansi' else sys.stdout

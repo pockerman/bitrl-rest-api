@@ -6,6 +6,33 @@ Alternatively, you can use Docker. You can find examples with C++ at: <a href="h
 
 The available endpoints are described below.
 
+## Environments
+
+All the endpoints are under `/api`, and each environment under its own prefix:
+
+| Environment | Prefix | Dynamics |
+|---|---|---|
+| FrozenLake | `/gymnasium/frozen-lake-env` | yes |
+| Taxi | `/gymnasium/taxi-env` | yes |
+| CliffWalking | `/gymnasium/cliff-walking-env` | yes |
+| Blackjack | `/gymnasium/black-jack-env` | |
+| CartPole | `/gymnasium/cart-pole-env` | |
+| MountainCar | `/gymnasium/mountain-car-env` | |
+| Acrobot | `/gymnasium/acrobot-env` | |
+| Acrobot, vector | `/gymnasium/acrobot-env/v` | |
+| Pendulum | `/gymnasium/pendulum-env` | |
+| LunarLander, discrete actions | `/gymnasium/lunar-lander-discrete-env` | |
+| LunarLander, continuous actions | `/gymnasium/lunar-lander-continuous-env` | |
+| Random walk (GDRL) | `/gdrl/gym-walk-env` | yes |
+| Restaurant | `/restaurant-env` | |
+
+Every environment is described by an `EnvSpec`, in its module under `api/`, and gets its endpoints
+from `api/core/env_router.py`. To add an environment, write its spec and add its router to
+`ENV_ROUTERS` in `bitrlapp.py`.
+
+A request that the server cannot serve, for an environment that does not exist, an action that is
+not valid or a version that Gymnasium does not have, gets `400` with `{"detail": {"message": ...}}`.
+
 ## Environment API
 
 ### Query liveness
@@ -38,7 +65,7 @@ returns
 {"message": "FAILED"}
 ```
 
-if the the op was not successful.
+with status `400` if there is no environment with the id.
 
 ### Create a new environment
 
@@ -46,7 +73,7 @@ if the the op was not successful.
 POST /make
 ```
 
-**Description:** Creates a new environment. Response format:
+**Description:** Creates a new environment, with status `201`. Response format:
 
 ```commandline
 {"message": "OK", "idx": "idx"}
@@ -65,7 +92,7 @@ POST /make
 POST /{idx}/reset
 ```
 
-**Description:** Reset the environment with the given id. Response format:
+**Description:** Reset the environment with the given id, with status `202`. Response format:
 
 ```commandline
 {"time_step": step}
@@ -94,6 +121,10 @@ class TimeStep(BaseModel, Generic[_Reward, _Discount, _Observation]):
     def done(self) -> bool:
         return self.last()
 ```
+
+_step_type_ is `0` (FIRST) after a reset, `2` (LAST) when the episode ends, terminated or
+truncated, and `1` (MID) otherwise. After a step, `info["truncated"]` says whether the episode was
+truncated, for example by its time limit.
 #### Payload:
 ```commandline
 {
@@ -108,7 +139,7 @@ options: dict[str, Any] = {}
 POST /{idx}/step
 ```
 
-**Description:** Step in the environment with the given id. Response format:
+**Description:** Step in the environment with the given id, with status `202`. Response format:
 
 ```commandline
 {"time_step": step}
@@ -121,6 +152,33 @@ POST /{idx}/step
 ```
 
 where _action_ is the admissible action to be executed on the environment.
+
+### Query the dynamics
+
+```commandline
+GET /{idx}/dynamics?state_id=s&action_id=a
+```
+
+**Description:** For the environments with a model: the transitions from state _s_ with action
+_a_, a list of `[probability, next_state, reward, done]`. Without _action_id_, the transitions of
+every action of the state, keyed by the action. Response format:
+
+```commandline
+{"dynamics": transitions}
+```
+
+### Vector environments
+
+The vector Acrobot steps `num_envs` copies together. It has the same endpoints, with
+`{"options": {"num_envs": n}}` for make, one action for each copy in a step, `{"action": [a0, a1,
+...]}`, and a time step with one entry for each copy:
+
+```commandline
+{"time_step": {"step_types": [...], "rewards": [...], "discounts": [...],
+               "observations": [...], "infos": [...]}}
+```
+
+A copy whose episode has ended is reset by its next step.
 
 ### Query number of copies
 
@@ -149,7 +207,20 @@ POST /add-scalars
 
 ## Installation
 
-You can use Docker to run the API:
+To run the server locally with [uv](https://docs.astral.sh/uv/):
+
+```commandline
+uv sync
+uv run --no-sync python -m fastapi run main.py --host 0.0.0.0 --port 8001
+```
+
+and the tests:
+
+```commandline
+uv run pytest
+```
+
+With Docker:
 
 ```commandline
 docker build -t bitrl-rest-api:v1 .
